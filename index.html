@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>🎡 Колесо решений</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        body {
+            background: var(--tg-theme-bg-color, #f5f5f5);
+            color: var(--tg-theme-text-color, #000);
+            padding: 20px;
+            min-height: 100vh;
+        }
+        
+        .container {
+            max-width: 500px;
+            margin: 0 auto;
+            text-align: center;
+        }
+        
+        h1 {
+            margin-bottom: 20px;
+            color: var(--tg-theme-button-color, #2481cc);
+        }
+        
+        .wheel-container {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            margin: 30px auto;
+        }
+        
+        #wheelCanvas {
+            width: 100%;
+            height: 100%;
+            transform-origin: center;
+            transition: transform 3s cubic-bezier(0.17, 0.67, 0.83, 0.67);
+        }
+        
+        .pointer {
+            position: absolute;
+            top: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 40px;
+            height: 40px;
+            font-size: 30px;
+            z-index: 10;
+        }
+        
+        .result {
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            padding: 15px;
+            border-radius: 10px;
+            margin: 20px 0;
+            min-height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            font-weight: bold;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        
+        input {
+            flex: 1;
+            padding: 12px;
+            border: 2px solid var(--tg-theme-button-color, #2481cc);
+            border-radius: 8px;
+            font-size: 16px;
+            background: var(--tg-theme-bg-color, #fff);
+            color: var(--tg-theme-text-color, #000);
+        }
+        
+        button {
+            background: var(--tg-theme-button-color, #2481cc);
+            color: var(--tg-theme-button-text-color, #fff);
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        
+        button:hover {
+            opacity: 0.9;
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        #spinBtn {
+            background: linear-gradient(45deg, #FF416C, #FF4B2B);
+            font-size: 18px;
+            padding: 15px 40px;
+            margin: 10px 0;
+        }
+        
+        .options-list {
+            text-align: left;
+            margin-top: 20px;
+            background: var(--tg-theme-secondary-bg-color, #fff);
+            padding: 15px;
+            border-radius: 10px;
+            max-height: 150px;
+            overflow-y: auto;
+        }
+        
+        .option-item {
+            padding: 8px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+        }
+        
+        .remove-btn {
+            background: #ff4757;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            padding: 2px 8px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        
+        .history {
+            margin-top: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎡 Колесо решений</h1>
+        <p>Добавьте варианты и крутите колесо!</p>
+        
+        <div class="wheel-container">
+            <div class="pointer">▼</div>
+            <canvas id="wheelCanvas" width="300" height="300"></canvas>
+        </div>
+        
+        <div class="result" id="result">
+            Нажмите "Крутить!" чтобы начать
+        </div>
+        
+        <div class="controls">
+            <input type="text" id="optionInput" placeholder="Добавить вариант...">
+            <button onclick="addOption()">Добавить</button>
+        </div>
+        
+        <button id="spinBtn" onclick="spinWheel()" disabled>🎯 Крутить колесо!</button>
+        
+        <div class="options-list" id="optionsList">
+            <p>Добавьте хотя бы 2 варианта</p>
+        </div>
+        
+        <div class="history">
+            <p>История: <span id="historyCount">0</span> вращений</p>
+        </div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand();
+        
+        // Инициализация
+        const canvas = document.getElementById('wheelCanvas');
+        const ctx = canvas.getContext('2d');
+        const colors = [
+            '#FF6B6B', '#4ECDC4', '#FFD166', '#06D6A0',
+            '#118AB2', '#EF476F', '#073B4C', '#7209B7',
+            '#3A86FF', '#FB5607'
+        ];
+        
+        let options = ['Пицца', 'Суши', 'Бургер', 'Паста', 'Салат'];
+        let isSpinning = false;
+        let rotation = 0;
+        let spinHistory = [];
+        
+        // Загрузка сохраненных данных
+        function loadData() {
+            const saved = localStorage.getItem('wheelOptions');
+            if (saved) {
+                options = JSON.parse(saved);
+            }
+            const history = localStorage.getItem('wheelHistory');
+            if (history) {
+                spinHistory = JSON.parse(history);
+                document.getElementById('historyCount').textContent = spinHistory.length;
+            }
+            updateOptionsList();
+            drawWheel();
+        }
+        
+        // Сохранение данных
+        function saveData() {
+            localStorage.setItem('wheelOptions', JSON.stringify(options));
+            localStorage.setItem('wheelHistory', JSON.stringify(spinHistory));
+        }
+        
+        // Добавление варианта
+        function addOption() {
+            const input = document.getElementById('optionInput');
+            const option = input.value.trim();
+            
+            if (option && !options.includes(option)) {
+                options.push(option);
+                input.value = '';
+                updateOptionsList();
+                drawWheel();
+                saveData();
+            }
+        }
+        
+        // Удаление варианта
+        function removeOption(index) {
+            options.splice(index, 1);
+            updateOptionsList();
+            drawWheel();
+            saveData();
+        }
+        
+        // Обновление списка
+        function updateOptionsList() {
+            const list = document.getElementById('optionsList');
+            const spinBtn = document.getElementById('spinBtn');
+            
+            if (options.length < 2) {
+                spinBtn.disabled = true;
+                list.innerHTML = '<p>Добавьте хотя бы 2 варианта</p>';
+                return;
+            }
+            
+            spinBtn.disabled = false;
+            list.innerHTML = options.map((option, index) => `
+                <div class="option-item">
+                    <span>${option}</span>
+                    <button class="remove-btn" onclick="removeOption(${index})">×</button>
+                </div>
+            `).join('');
+        }
+        
+        // Рисование колеса
+        function drawWheel() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = Math.min(centerX, centerY) - 10;
+            const angleStep = (2 * Math.PI) / options.length;
+            
+            // Очистка
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Рисуем секторы
+            for (let i = 0; i < options.length; i++) {
+                const startAngle = i * angleStep;
+                const endAngle = (i + 1) * angleStep;
+                
+                ctx.beginPath();
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+                ctx.closePath();
+                
+                ctx.fillStyle = colors[i % colors.length];
+                ctx.fill();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // Текст
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(startAngle + angleStep / 2);
+                ctx.textAlign = 'right';
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 14px Arial';
+                ctx.fillText(options[i], radius - 20, 5);
+                ctx.restore();
+            }
+            
+            // Центральный круг
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 20, 0, 2 * Math.PI);
+            ctx.fillStyle = '#333';
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+        }
+        
+        // Вращение колеса
+        function spinWheel() {
+            if (isSpinning || options.length < 2) return;
+            
+            isSpinning = true;
+            document.getElementById('spinBtn').disabled = true;
+            document.getElementById('result').textContent = 'Крутим...';
+            
+            // Случайное вращение (от 3 до 8 полных оборотов + случайный сектор)
+            const spins = 3 + Math.random() * 5;
+            const targetSector = Math.floor(Math.random() * options.length);
+            const sectorAngle = (2 * Math.PI) / options.length;
+            const targetRotation = spins * 2 * Math.PI + (targetSector * sectorAngle);
+            
+            rotation = targetRotation;
+            
+            // Анимация
+            canvas.style.transform = `rotate(${rotation}rad)`;
+            
+            // Результат
+            setTimeout(() => {
+                const result = options[targetSector];
+                document.getElementById('result').innerHTML = 
+                    `🎉 Выпало: <strong>${result}</strong>`;
+                isSpinning = false;
+                document.getElementById('spinBtn').disabled = false;
+                
+                // Сохраняем в историю
+                spinHistory.push({
+                    option: result,
+                    time: new Date().toLocaleTimeString(),
+                    date: new Date().toLocaleDateString()
+                });
+                document.getElementById('historyCount').textContent = spinHistory.length;
+                
+                // Показываем уведомление в Telegram
+                tg.HapticFeedback.impactOccurred('medium');
+                tg.showAlert(`🎯 Выпало: ${result}`);
+                
+                saveData();
+                
+                // Автоматически вращаем колесо снова через 3 секунды
+                setTimeout(() => {
+                    if (!isSpinning && Math.random() > 0.5) {
+                        spinWheel();
+                    }
+                }, 3000);
+            }, 3000);
+        }
+        
+        // Обработчик Enter в поле ввода
+        document.getElementById('optionInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') addOption();
+        });
+        
+        // Кнопка для отправки результата в Telegram
+        tg.MainButton.setText("Поделиться результатом");
+        tg.MainButton.onClick(() => {
+            const lastResult = spinHistory.length > 0 ? 
+                spinHistory[spinHistory.length - 1].option : 'еще нет';
+            tg.sendData(JSON.stringify({
+                wheel_result: lastResult,
+                options_count: options.length,
+                spins_count: spinHistory.length
+            }));
+        });
+        
+        // Загрузка данных и начальная отрисовка
+        loadData();
+        
+        // Добавляем примеры если пусто
+        if (options.length === 0) {
+            options = ['Пицца', 'Суши', 'Бургер', 'Паста', 'Салат'];
+            saveData();
+            updateOptionsList();
+            drawWheel();
+        }
+        
+        // Отображаем кнопку если есть история
+        if (spinHistory.length > 0) {
+            tg.MainButton.show();
+        }
+    </script>
+</body>
+</html>
